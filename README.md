@@ -39,7 +39,7 @@ Los estados ambientales y el movimiento se controlan **independientemente**:
 
 **Prioridad sonora:** en operación normal, cualquier alerta ambiental (gas, temperatura o humedad) > movimiento > silencio. Durante DEMO de movimiento, si coincide una precaución ambiental no crítica, el buzzer alterna un ciclo ambiental completo (dos pitidos) y uno de movimiento (tres pitidos). Un peligro real de gas, temperatura o humedad conserva prioridad sonora inmediata. Todos los eventos ambientales usan dos pitidos por ciclo; movimiento usa tres. Un calentamiento normal o una falla DHT muestran aviso visual, sin considerarse por sí solos una alerta ambiental. Umbrales e intervalos se definen en `sketch/ResQConfig.h`; no están distribuidos como valores mágicos en el controlador.
 
-El PIR real se estabiliza durante 60 segundos. El MQ-2 tiene una espera inicial demostrativa de 120 segundos, insuficiente como validación de estabilidad/calibración comercial. Las mediciones del DHT22 se realizan cada 2 segundos. Los patrones de LED y buzzer no usan `delay()`.
+El sketch configura la ruta 3, con los tres sensores reales y la lógica de alarmas activa. Los umbrales de precaución y peligro son 1400/2500 ADC para gas, 40/50 °C para temperatura y 90/95 % para humedad relativa. Las bandas de histéresis son 120 ADC, 1.5 °C y 3 puntos porcentuales, respectivamente. El PIR real se estabiliza durante 60 segundos. El MQ-2 tiene una espera inicial demostrativa de 120 segundos, insuficiente como validación de estabilidad/calibración comercial. Las mediciones del DHT22 se realizan cada 2 segundos. Los patrones de LED y buzzer no usan `delay()`.
 
 ## OLED: tres páginas fijas
 
@@ -48,7 +48,7 @@ Una pulsación breve de **BOOT** cambia entre:
 2. **RED / NUBE:** Wi-Fi, RSSI, estado ThingSpeak y segundos desde último envío confirmado.
 3. **DIAGNÓSTICO:** estado DHT22, PIR y MQ-2.
 
-No hay rotación automática. Una alerta muestra un aviso destacado sobre la página seleccionada; al terminar se recupera la página anterior. Los avisos de simulación llevan etiqueta **DEMO** solo en la OLED. Durante un escenario activo se indica su nombre.
+No hay rotación automática. Una alerta muestra un aviso destacado sobre la página seleccionada; al terminar se recupera la página anterior. La OLED identifica los avisos de simulación con **DEMO**. El Monitor Serie registra el escenario en el campo `DEMO=` del mensaje `[RESQ]`. Durante un escenario activo se indica su nombre.
 
 **Cuidado:** no mantener BOOT presionado mientras se reinicia el ESP32; GPIO0 participa en el modo de descarga del chip.
 
@@ -69,7 +69,7 @@ Escenarios: **GAS**, **TEMPERATURA**, **HUMEDAD**, **MOVIMIENTO**. Se inyectan v
 
 La demostración permanece al menos 25 s desde su inicio y finaliza cuando además se haya confirmado una publicación, o al alcanzar 90 s; puede cancelarse manualmente. Una alerta concurrente no cancela el temporizador de DEMO. Al terminar se recuperan las mediciones reales. Los patrones son pulsados: el ciclo ambiental incluye 1 s de silencio y el de movimiento 450 ms. No se necesita liberar gas, aumentar calor real ni humedecer el DHT22.
 
-**Política académica acordada:** los escenarios se publican por los **mismos fields** y umbrales que las mediciones normales, sin un campo extra que los separe en ThingSpeak. **Son datos sintéticos:** la etiqueta DEMO se conserva localmente en OLED y el procedimiento se documenta aquí para que las evidencias de evaluación sean transparentes. Durante una demo, la alerta real de gas no se oculta.
+**Política académica acordada:** los escenarios se publican por los **mismos fields** y umbrales que las mediciones normales, sin un field numérico extra para distinguir el origen. **Son datos sintéticos:** la OLED y el registro serie identifican la demostración. El estado textual de ThingSpeak describe la condición observada y puede coincidir con el de una lectura real. El canal y los recursos de Monitoring carecen de un indicador de origen por lectura. Durante una demo, la alerta real de gas no se oculta.
 
 ## ThingSpeak
 
@@ -88,11 +88,15 @@ La conexión Wi-Fi se inicia y reintenta **sin esperar en el bucle local**. La p
 
 Para probar escenarios sin pulsar BOOT, el Monitor Serie (115200, fin de línea New Line) acepta los comandos `DEMO=GAS`, `DEMO=TEMP`, `DEMO=HUM`, `DEMO=MOV` y `DEMO=OFF`. Las demostraciones también funcionan mediante el botón físico.
 
-La integración con el **frontend** no está en este repositorio: será la fase posterior, después de probar y fusionar este firmware y de verificar ThingSpeak. El frontend necesitará un flujo de ingestión compatible (por ejemplo gateway/MQTT) para reflejar la misma telemetría.
+### Consulta desde los productos de ResQ
+
+El ESP32 escribe en ThingSpeak. El [backend ResQ](https://github.com/UPC-1ASI0572-202620-16518-ResQ/resq-backend/blob/51197dd/ResQ.API/Monitoring/Infrastructure/ThingSpeak/ThingSpeakImportWorker.cs) puede importar esas muestras a Monitoring cuando su worker está habilitado y el canal está asociado con un dispositivo de la organización. El [frontend](https://github.com/UPC-1ASI0572-202620-16518-ResQ/resq-frontend/blob/2240171/src/app/features/monitoring/data-access/http-monitoring.gateway.ts) consulta el estado, las mediciones vigentes y el historial en Monitoring. La vista pública del prototipo usa otra operación opcional del backend y su disponibilidad depende de la configuración del entorno.
+
+Para comprobar la cadena, registra la hora y el escenario en el Monitor Serie, confirma un envío 200, localiza la misma entrada en ThingSpeak y compara valor, unidad y marca de tiempo con Monitoring para el dispositivo asociado. Marca en la evidencia el intervalo en que se ejecutó DEMO. Una escritura aceptada en ThingSpeak verifica el envío del firmware. El reflejo en la aplicación requiere confirmar también la importación y la consulta.
 
 ## Cómo compilar y probar
 
-1. Descargar ZIP de **esta rama**, no `main`, y extraer la carpeta completa.
+1. Descargar el ZIP de la revisión que se va a probar y extraer la carpeta completa. Si se utiliza Git, registrar el commit de la copia de trabajo.
 2. Abrir `sketch/sketch.ino` en Arduino IDE, manteniendo los archivos `.h` y `.cpp` contiguos.
 3. Instalar bibliotecas: **ThingSpeak** de MathWorks, **DHT sensor library**, **Adafruit Unified Sensor**, **Adafruit SSD1306**, **Adafruit GFX** y **Adafruit BusIO**. La placa es **DOIT ESP32 DEVKIT V1**, Monitor Serie a **115200**.
 4. Copiar `sketch/secrets.example.h` a `sketch/secrets.h` y completar SSID Wi-Fi 2.4 GHz, contraseña, Channel ID y Write API Key. Nunca subir `secrets.h` a GitHub.
@@ -101,7 +105,7 @@ La integración con el **frontend** no está en este repositorio: será la fase 
 7. Verificar navegación BOOT, las cuatro demos y los mensajes `[TS]` con código **200**. Revisar los seis campos del canal y anotar la hora/escenario de cada prueba.
 8. Probar desconexión Wi-Fi y restauración; confirmar que LED y buzzer siguen respondiendo localmente.
 
-### Comprobaciones antes del merge
+### Comprobaciones de una revisión
 
 - [ ] Compila en Arduino IDE sin errores.
 - [ ] OLED muestra las tres páginas y recupera la última tras alerta.
