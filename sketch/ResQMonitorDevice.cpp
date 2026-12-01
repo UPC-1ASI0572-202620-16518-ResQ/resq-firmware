@@ -60,6 +60,7 @@ void ResQMonitorDevice::begin() {
     wifiConnection.begin();
     thingSpeakPublisher.begin();
     Serial.println("[RESQ2] Inicio | GPIO PIR=33, LED amarillo=25 | BOOT interfaz");
+    Serial.printf("[OLED] Navegacion por episodio; cierre estable: %lu ms\n",DISPLAY_ALERT_CLEAR_MS);
     printHelp();
     takeReadings();
     applyOutputs();
@@ -105,8 +106,7 @@ bool ResQMonitorDevice::handleButton(ButtonEvent event) {
         Serial.printf("[UI] Menu demo: %s\n",demo.menuOpen()?"ABIERTO":"CERRADO");
     } else if(event==ButtonEvent::SHORT) {
         if(demo.menuOpen()) demo.next();
-        else if(page==Page::DIAGNOSTICS) page=hasDisplayAlert()?Page::ALERT:Page::HOME;
-        else if(page==Page::ALERT) page=Page::HOME;
+        else if(page==Page::DIAGNOSTICS || page==Page::ALERT) page=Page::HOME;
         else page=static_cast<Page>(static_cast<int>(page)+1);
     } else if(event==ButtonEvent::LONG) {
         if(demo.menuOpen()) {
@@ -306,9 +306,19 @@ bool ResQMonitorDevice::hasDisplayAlert() const {
 void ResQMonitorDevice::refreshDisplay(bool manualNavigation) {
     if(!oledOk) return;
     const bool alertActive=hasDisplayAlert();
-    // Los riesgos superpuestos pertenecen a un solo episodio para la OLED.
-    if(alertActive && !hadAlert && !manualNavigation && !demo.menuOpen()) page=Page::ALERT;
-    hadAlert=alertActive;
+    if(alertActive) {
+        if(displayAlertState==DisplayAlertState::READY && !manualNavigation && !demo.menuOpen()) {
+            page=Page::ALERT;
+        }
+        displayAlertState=DisplayAlertState::ACTIVE;
+    } else if(displayAlertState==DisplayAlertState::ACTIVE) {
+        displayAlertState=DisplayAlertState::CLEARING;
+        displayClearSinceMs=lastReadingMs;
+    } else if(displayAlertState==DisplayAlertState::CLEARING &&
+              lastReadingMs-displayClearSinceMs>=DISPLAY_ALERT_CLEAR_MS) {
+        // Solo una lectura normal reciente confirma el cierre, no otro refresco de OLED.
+        displayAlertState=DisplayAlertState::READY;
+    }
     char line[OledStatusDisplay::LINE_SIZE];
     statusDisplay.clearLines();
     statusDisplay.setTag(demo.active()||demo.menuOpen()?"DEMO":"REAL");
@@ -322,7 +332,8 @@ void ResQMonitorDevice::refreshDisplay(bool manualNavigation) {
         statusDisplay.setLine(3,"Doble: salir");
     } else if(page==Page::ALERT) {
         statusDisplay.setTitle("ALERTA");
-        statusDisplay.setLine(0,alertActive?alertName():"ALERTA FINALIZADA");
+        statusDisplay.setLine(0,alertActive?alertName():
+            displayAlertState==DisplayAlertState::CLEARING?"VERIFICANDO CIERRE":"ALERTA FINALIZADA");
         snprintf(line,sizeof(line),"Gas:%d T:%.1fC",gasRawLevel,temperatureCelsius);
         statusDisplay.setLine(1,line);
         snprintf(line,sizeof(line),"PIR:%s Hum:%.0f%%",isMotionDetected?"SI":"NO",humidityPercent);

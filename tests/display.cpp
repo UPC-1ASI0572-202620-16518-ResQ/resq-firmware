@@ -54,6 +54,59 @@ struct DeviceFixture {
     ResQMonitorDevice device;
 };
 
+void briefSensorGapsDoNotTakeBackTheScreen() {
+    DeviceFixture fixture(LabRoute::ROUTE_3_REAL_WITH_ALARM);
+    fixture.tick(120000);
+
+    pins[pinMap.motionPin] = HIGH;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "ALERTA" && pins[pinMap.buzzerPin] == HIGH);
+    fixture.shortPress();
+    fixture.shortPress();
+    assert(oledFrame[0] == "RED / NUBE");
+    for (int i = 0; i < 3; ++i) fixture.tick(2000);
+
+    // The PIR latch expires, then movement resumes before a stable clear period.
+    pins[pinMap.motionPin] = LOW;
+    fixture.tick(5000);
+    assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.buzzerPin] == LOW);
+    pins[pinMap.motionPin] = HIGH;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "RED / NUBE");
+    assert(pins[pinMap.buzzerPin] == HIGH);
+
+    // Overlapping environmental alarms keep their outputs during manual navigation.
+    gasAdc = 3000;
+    dhtTemperature = 55.0f;
+    dhtHumidity = 97.0f;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.redLedPin] == HIGH);
+    fixture.shortPress();
+    assert(oledFrame[0] == "DIAGNOSTICO" && pins[pinMap.boardLedPin] == HIGH);
+    fixture.shortPress();
+    assert(oledFrame[0] == "RESQ");
+    fixture.shortPress();
+    assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.redLedPin] == HIGH);
+
+    gasAdc = 450;
+    dhtTemperature = 24.0f;
+    dhtHumidity = 50.0f;
+    pins[pinMap.motionPin] = LOW;
+    fixture.tick(5000);
+    assert(pins[pinMap.buzzerPin] == LOW && pins[pinMap.greenLedPin] == HIGH);
+    dhtTemperature = NAN;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.buzzerPin] == LOW);
+
+    dhtTemperature = 24.0f;
+    fixture.tick(2000);
+    for (int i = 0; i < 3; ++i) fixture.tick(2000);
+    assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.greenLedPin] == HIGH);
+    gasAdc = 3000;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "ALERTA" && pins[pinMap.buzzerPin] == HIGH);
+}
+
 void persistentAlertKeepsTheChosenPage() {
     DeviceFixture fixture(LabRoute::ROUTE_3_REAL_WITH_ALARM);
     assert(oledFrame[0] == "RESQ"); // An initial DHT sample has not arrived yet.
@@ -100,6 +153,7 @@ void persistentAlertKeepsTheChosenPage() {
     fixture.tick(5000);
     assert(oledFrame[0] == "RED / NUBE" && pins[pinMap.buzzerPin] == LOW);
     assert(pins[pinMap.greenLedPin] == HIGH);
+    for (int i = 0; i < 3; ++i) fixture.tick(2000);
     fixture.shortPress();
     assert(oledFrame[0] == "DIAGNOSTICO");
 
@@ -107,6 +161,11 @@ void persistentAlertKeepsTheChosenPage() {
     fixture.tick(2000);
     assert(oledFrame[0] == "ALERTA");
     gasAdc = 450;
+    fixture.tick(2000);
+    assert(oledFrame[0] == "ALERTA" && oledFrame[2] == "VERIFICANDO CIERRE");
+    assert(pins[pinMap.buzzerPin] == LOW && pins[pinMap.greenLedPin] == HIGH);
+    for (int i = 0; i < 2; ++i) fixture.tick(2000);
+    assert(oledFrame[0] == "ALERTA" && oledFrame[2] == "VERIFICANDO CIERRE");
     fixture.tick(2000);
     assert(oledFrame[0] == "ALERTA" && oledFrame[2] == "ALERTA FINALIZADA");
     fixture.shortPress();
@@ -126,7 +185,7 @@ void manualSelectionWinsOverAlertDetectedByThePress() {
     fixture.shortPress();
     assert(oledFrame[0] == "DIAGNOSTICO");
     fixture.shortPress();
-    assert(oledFrame[0] == "ALERTA"); // Manual return while active.
+    assert(oledFrame[0] == "RESQ"); // The normal cycle stays at three pages.
 }
 
 void demoGesturesContinueToWork() {
@@ -254,6 +313,7 @@ void wifiEventsReportStagesAndCodesWithoutCredentials() {
 }
 
 int main() {
+    briefSensorGapsDoNotTakeBackTheScreen();
     persistentAlertKeepsTheChosenPage();
     manualSelectionWinsOverAlertDetectedByThePress();
     demoGesturesContinueToWork();

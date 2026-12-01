@@ -77,12 +77,16 @@ private:
     bool isMotionDetected=false, isReadingValid=false;
     bool gasDanger=false, ambientCaution=false, ambientDanger=false;
     bool realDanger=false, isAlarmSilenced=false;
-    bool oledOk=false, hadAlert=false;
+    bool oledOk=false;
     bool gasLatch=false, tempLatch=false, humidityLatch=false;
     int lastPublishResult=0;
     unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudSentMs=0;
     enum class Page { HOME, NETWORK, DIAGNOSTICS, ALERT };
     Page page=Page::HOME;
+    enum class DisplayAlertState { READY, ACTIVE, CLEARING };
+    DisplayAlertState displayAlertState=DisplayAlertState::READY;
+    static constexpr unsigned long DISPLAY_ALERT_CLEAR_MS=6000UL;
+    unsigned long displayClearSinceMs=0;
 
     bool usesRealGas() const;
     bool usesRealTemperature() const;

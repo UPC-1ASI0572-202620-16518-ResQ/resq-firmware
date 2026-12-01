@@ -47,11 +47,10 @@ Una pulsación breve de **BOOT** recorre las páginas:
 1. **RESQ / Principal:** gas, temperatura, humedad, PIR y alerta vigente.
 2. **RED / NUBE:** Wi-Fi, RSSI, estado ThingSpeak y segundos desde el último envío.
 3. **DIAGNÓSTICO:** estado DHT22, PIR y MQ-2.
-4. **ALERTA:** detalle disponible en el recorrido mientras exista una alerta.
 
-Al comenzar un episodio, la OLED puede abrir **ALERTA** una vez. Las pulsaciones de BOOT tienen prioridad. Puedes seguir navegando con la alarma activa, incluso si aparecen otras condiciones antes de que termine el mismo episodio. El buzzer y los LEDs mantienen su comportamiento en cualquier página.
+Al comenzar un episodio, la OLED puede abrir **ALERTA** una vez. Una pulsación corta vuelve a **Principal** y continúa el recorrido de tres páginas. La elección manual se conserva durante todo el episodio, incluso si se superponen alertas o hay un intervalo breve sin riesgo. El buzzer y los LEDs mantienen su comportamiento en cualquier página.
 
-Cuando termina la alerta, la OLED conserva la página elegida. Si estás en **ALERTA**, se muestra `ALERTA FINALIZADA` hasta que pulses BOOT. Un episodio posterior puede volver a abrir **ALERTA**.
+La OLED confirma el cierre tras seis segundos sin condiciones de alerta, comprobados con lecturas nuevas. La pantalla elegida se conserva. Si estás en **ALERTA**, verás `VERIFICANDO CIERRE` y luego `ALERTA FINALIZADA`. Tras un cierre estable, una alerta nueva puede volver a abrir la pantalla. Al arrancar, el monitor serie muestra `[OLED] Navegacion por episodio; cierre estable: 6000 ms`.
 
 El doble BOOT abre o cierra el menú DEMO. Dentro del menú, un toque elige el escenario y una pulsación larga lo inicia. Durante una demo activa, puedes navegar con pulsaciones cortas y cancelarla con una larga o doble. La OLED conserva la etiqueta **DEMO**.
 
