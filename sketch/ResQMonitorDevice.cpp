@@ -366,8 +366,12 @@ void ResQMonitorDevice::refreshDisplay(bool manualNavigation) {
         const bool mqttSubmitted = lastPublishResult==ThingSpeakPublisher::RESULT_MQTT_SUBMITTED;
         snprintf(line,sizeof(line),"ThingSpeak: %s",mqttSubmitted?"MQTT ENV":lastPublishResult==200?"HTTP OK":lastPublishResult==0?"ESPERA":"ERROR");
         statusDisplay.setLine(2,line);
-        if(lastCloudSentMs>0) snprintf(line,sizeof(line),"Ultimo envio: %lus",(millis()-lastCloudSentMs)/1000UL);
-        else snprintf(line,sizeof(line),"Sin envios");
+        if(lastCloudSentMs>0) {
+            const unsigned long elapsedSeconds=(millis()-lastCloudSentMs)/1000UL;
+            // La OLED admite 21 caracteres por linea, incluidos el prefijo y la unidad.
+            if(elapsedSeconds>=1000000UL) snprintf(line,sizeof(line),"Ult. envio: >999999s");
+            else snprintf(line,sizeof(line),"Ultimo envio: %lus",elapsedSeconds%1000000UL);
+        } else snprintf(line,sizeof(line),"Sin envios");
         statusDisplay.setLine(3,line);
     } else {
         statusDisplay.setTitle("DIAGNOSTICO");
