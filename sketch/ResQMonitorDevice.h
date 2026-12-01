@@ -81,19 +81,20 @@ private:
     bool gasLatch=false, tempLatch=false, humidityLatch=false;
     int lastPublishResult=0;
     unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudSentMs=0;
-    enum class Page { HOME, NETWORK, DIAGNOSTICS };
+    enum class Page { HOME, NETWORK, DIAGNOSTICS, ALERT };
     Page page=Page::HOME;
 
     bool usesRealGas() const;
     bool usesRealTemperature() const;
     bool usesRealMotion() const;
     bool usesAlarmLogic() const;
-    void handleButton(ButtonEvent event);
+    bool handleButton(ButtonEvent event);
     void handleConsoleCommand(const ConsoleCommand& command);
     void takeReadings();
     void evaluateState();
     void applyOutputs();
-    void refreshDisplay();
+    bool hasDisplayAlert() const;
+    void refreshDisplay(bool manualNavigation = false);
     void publishToCloud();
     void pollPublishResult();
     void printHelp() const;

@@ -69,7 +69,7 @@ void ResQMonitorDevice::begin() {
 void ResQMonitorDevice::update() {
     const ConsoleCommand command=serialConsole.poll();
     if(command.type!=ConsoleCommandType::NONE) handleConsoleCommand(command);
-    handleButton(bootButton.poll());
+    const bool manualNavigation=handleButton(bootButton.poll());
 
     // Un comando o BOOT puede iniciar la demo y tomar lecturas con millis()
     // posterior al comienzo del loop. No restar timestamps de un instante anterior.
@@ -79,7 +79,7 @@ void ResQMonitorDevice::update() {
         Serial.println("[DEMO] Finalizado por temporizador");
         takeReadings();
         applyOutputs();
-        refreshDisplay();
+        refreshDisplay(manualNavigation);
     }
     wifiConnection.poll();
 
@@ -90,21 +90,24 @@ void ResQMonitorDevice::update() {
     }
     if(millis()-lastUiMs>=ResQConfig::UI_INTERVAL_MS) {
         lastUiMs=millis();
-        refreshDisplay();
+        refreshDisplay(manualNavigation);
     }
     pollPublishResult();
     if(!pendingPublish && millis()-lastPublishMs>=ResQConfig::PUBLISH_INTERVAL_MS) publishToCloud();
 }
 
-void ResQMonitorDevice::handleButton(ButtonEvent event) {
-    if(event==ButtonEvent::NONE) return;
+bool ResQMonitorDevice::handleButton(ButtonEvent event) {
+    if(event==ButtonEvent::NONE) return false;
+    const bool manualNavigation=event==ButtonEvent::DOUBLE ||
+        (event==ButtonEvent::SHORT && !demo.menuOpen());
     if(event==ButtonEvent::DOUBLE) {
         demo.toggleMenu();
         Serial.printf("[UI] Menu demo: %s\n",demo.menuOpen()?"ABIERTO":"CERRADO");
     } else if(event==ButtonEvent::SHORT) {
         if(demo.menuOpen()) demo.next();
-        else if(!demo.active())
-            page=static_cast<Page>((static_cast<int>(page)+1)%3);
+        else if(page==Page::DIAGNOSTICS) page=hasDisplayAlert()?Page::ALERT:Page::HOME;
+        else if(page==Page::ALERT) page=Page::HOME;
+        else page=static_cast<Page>(static_cast<int>(page)+1);
     } else if(event==ButtonEvent::LONG) {
         if(demo.menuOpen()) {
             demo.start(millis());
@@ -117,7 +120,8 @@ void ResQMonitorDevice::handleButton(ButtonEvent event) {
     }
     takeReadings(); // aplica las muestras sintéticas inmediatamente al entrar/salir
     applyOutputs();
-    refreshDisplay();
+    refreshDisplay(manualNavigation);
+    return manualNavigation;
 }
 
 void ResQMonitorDevice::handleConsoleCommand(const ConsoleCommand& c) {
@@ -293,28 +297,39 @@ const char* ResQMonitorDevice::alertName() const {
     return "NORMAL";
 }
 
-void ResQMonitorDevice::refreshDisplay() {
+bool ResQMonitorDevice::hasDisplayAlert() const {
+    // El DHT todavia no tiene muestra al arrancar.
+    const bool dhtFault=!isReadingValid && millis()-bootMs>=ResQConfig::SENSOR_INTERVAL_MS;
+    return gasDanger || isMotionDetected || tempLatch || humidityLatch || dhtFault;
+}
+
+void ResQMonitorDevice::refreshDisplay(bool manualNavigation) {
     if(!oledOk) return;
+    const bool alertActive=hasDisplayAlert();
+    // Los riesgos superpuestos pertenecen a un solo episodio para la OLED.
+    if(alertActive && !hadAlert && !manualNavigation && !demo.menuOpen()) page=Page::ALERT;
+    hadAlert=alertActive;
     char line[OledStatusDisplay::LINE_SIZE];
     statusDisplay.clearLines();
     statusDisplay.setTag(demo.active()||demo.menuOpen()?"DEMO":"REAL");
 
-    if(demo.menuOpen() && !realDanger) {
+    if(demo.menuOpen()) {
         statusDisplay.setTitle("MENU DEMO");
         snprintf(line,sizeof(line),"Prueba: %s",demo.selectedName());
         statusDisplay.setLine(0,line);
         statusDisplay.setLine(1,"Corto: siguiente");
         statusDisplay.setLine(2,"Largo: ejecutar");
         statusDisplay.setLine(3,"Doble: salir");
-    } else if(gasDanger || isMotionDetected || tempLatch || humidityLatch || !isReadingValid) {
+    } else if(page==Page::ALERT) {
         statusDisplay.setTitle("ALERTA");
-        statusDisplay.setLine(0,alertName());
+        statusDisplay.setLine(0,alertActive?alertName():"ALERTA FINALIZADA");
         snprintf(line,sizeof(line),"Gas:%d T:%.1fC",gasRawLevel,temperatureCelsius);
         statusDisplay.setLine(1,line);
         snprintf(line,sizeof(line),"PIR:%s Hum:%.0f%%",isMotionDetected?"SI":"NO",humidityPercent);
         statusDisplay.setLine(2,line);
-        statusDisplay.setLine(3,demo.active()?"MODO DEMOSTRACION":"ALARMA LOCAL");
-    } else if(demo.active()) {
+        statusDisplay.setLine(3,!alertActive?"BOOT: CAMBIAR PAG.":
+            demo.active()?"MODO DEMOSTRACION":"ALARMA LOCAL");
+    } else if(page==Page::HOME && demo.active()) {
         statusDisplay.setTitle("MODO DEMO");
         statusDisplay.setLine(0,demo.selectedName());
         snprintf(line,sizeof(line),"Gas:%d T:%.1fC",gasRawLevel,temperatureCelsius);
