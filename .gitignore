@@ -1,2 +1,3 @@
 secrets.h
+mqtt_credentials*.txt
 .DS_Store
