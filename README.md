@@ -45,10 +45,10 @@ El PIR real se estabiliza durante 60 segundos. El MQ-2 tiene una espera inicial 
 
 Una pulsación breve de **BOOT** cambia entre:
 1. **RESQ / Principal:** gas, temperatura, humedad, PIR y alerta vigente.
-2. **RED / NUBE:** Wi-Fi, RSSI, estado ThingSpeak y segundos desde último envío confirmado.
+2. **RED / NUBE:** Wi-Fi, RSSI, estado ThingSpeak y segundos desde el último envío.
 3. **DIAGNÓSTICO:** estado DHT22, PIR y MQ-2.
 
-No hay rotación automática. Una alerta muestra un aviso destacado sobre la página seleccionada; al terminar se recupera la página anterior. Los avisos de simulación llevan etiqueta **DEMO** solo en la OLED. Durante un escenario activo se indica su nombre.
+No hay rotación automática. Una alerta muestra un aviso destacado sobre la página seleccionada; al terminar se recupera la página anterior. La OLED muestra la etiqueta **DEMO** durante la simulación. Durante un escenario activo se indica su nombre.
 
 **Cuidado:** no mantener BOOT presionado mientras se reinicia el ESP32; GPIO0 participa en el modo de descarga del chip.
 
@@ -67,39 +67,77 @@ Escenarios: **GAS**, **TEMPERATURA**, **HUMEDAD**, **MOVIMIENTO**. Se inyectan v
 - HUMEDAD: 97 %.
 - MOVIMIENTO: activo.
 
-La demostración permanece al menos 25 s desde su inicio y finaliza cuando además se haya confirmado una publicación, o al alcanzar 90 s; puede cancelarse manualmente. Una alerta concurrente no cancela el temporizador de DEMO. Al terminar se recuperan las mediciones reales. Los patrones son pulsados: el ciclo ambiental incluye 1 s de silencio y el de movimiento 450 ms. No se necesita liberar gas, aumentar calor real ni humedecer el DHT22.
+La demostración permanece al menos 25 s desde su inicio. Luego termina cuando el cliente MQTT acepta el envío local o ThingSpeak responde HTTP 200 en modo HTTP. En cualquier caso termina al alcanzar 90 s y puede cancelarse manualmente. Una alerta concurrente no cancela el temporizador de DEMO. Al terminar se recuperan las mediciones reales. Los patrones son pulsados: el ciclo ambiental incluye 1 s de silencio y el de movimiento 450 ms. No se necesita liberar gas, aumentar calor real ni humedecer el DHT22.
 
-**Política académica acordada:** los escenarios se publican por los **mismos fields** y umbrales que las mediciones normales, sin un campo extra que los separe en ThingSpeak. **Son datos sintéticos:** la etiqueta DEMO se conserva localmente en OLED y el procedimiento se documenta aquí para que las evidencias de evaluación sean transparentes. Durante una demo, la alerta real de gas no se oculta.
+Los escenarios conservan los seis campos y umbrales. El metadato `status` de ThingSpeak identifica las publicaciones de demostración como `DEMO` y las lecturas de sensores simulados como `SIMULATED`. La OLED conserva la etiqueta DEMO y la alerta real de gas sigue visible. El importador actual lee los seis campos sin usar ese metadato. Haz las pruebas con valores sintéticos en un entorno aislado.
 
-## ThingSpeak
+## Telemetría con ThingSpeak
 
-| Field | Contenido |
+El ESP32 publica al broker MQTT administrado por ThingSpeak. El broker actualiza el canal y ResQ importa el feed mediante HTTP/REST, lo persiste en MySQL y expone la API REST que usa Angular.
+
+| Parámetro | Valor |
 |---|---|
-| Field 1 | Gas MQ-2 ADC (no ppm) |
-| Field 2 | Temperatura °C |
-| Field 3 | Wi-Fi RSSI dBm |
-| Field 4 | Alerta general del sistema: gas, temperatura, humedad o movimiento (0/1) |
-| Field 5 | Movimiento (0/1), incluida una detección retenida hasta publicar |
-| Field 6 | Humedad relativa % |
+| Broker TLS | `mqtt3.thingspeak.com:8883` |
+| Protocolo | MQTT 3.1.1 |
+| Topic | `channels/<TS_CHANNEL>/publish` |
+| Entrega | QoS 0, `retain=false`, `cleanSession=true` |
+| Certificado | DigiCert Global Root G2, validación del nombre del broker y de la vigencia con hora obtenida por NTP |
 
-Un intento de escritura cada 20 segundos (respetando el intervalo mínimo del canal). El PIR conserva el evento pendiente hasta un envío exitoso para que un pulso corto no desaparezca antes del registro. Si el DHT real no produce temperatura/humedad válidas, se omite la muestra completa, porque ThingSpeak recibe un conjunto coherente.
+El cliente publica exclusivamente. El identificador del dispositivo MQTT, su usuario y su contraseña proceden de la exportación de ThingSpeak. Se debe usar un dispositivo que ya tenga permiso Publish sobre el canal. [Guía oficial de MQTT de ThingSpeak](https://www.mathworks.com/help/thingspeak/mqtt-basics.html) · [Publicación en el feed](https://www.mathworks.com/help/thingspeak/publishtoachannelfeed.html)
 
-La conexión Wi-Fi se inicia y reintenta **sin esperar en el bucle local**. La petición HTTP de la biblioteca ThingSpeak **continúa siendo síncrona** y podría introducir una pausa temporal: es una limitación por validar en hardware.
+| Campo | Variable de ResQ | Unidad |
+|---|---|---|
+| `field1` | `GAS_ADC` | ADC bruto |
+| `field2` | `TEMPERATURE_C` | C |
+| `field3` | `WIFI_RSSI` | DBM |
+| `field4` | `ALERT_FLAG` | BOOLEAN (0/1) |
+| `field5` | `MOTION` | BOOLEAN (0/1) |
+| `field6` | `HUMIDITY` | PERCENT |
+
+MQTT envía los campos como pares separados por `&`. Usa el mismo canal y el mismo orden que HTTP. El importador y el heartbeat de ResQ continúan leyendo las entradas del canal por REST.
+
+Se esperan al menos 20 segundos entre intentos. El PIR conserva el evento pendiente hasta que el cliente MQTT acepta el envío local o el canal responde HTTP 200. Una lectura inválida de temperatura o humedad omite la muestra. La red se procesa en una tarea separada para mantener disponibles el sensado, los controles y las alarmas durante pérdidas de conexión.
+
+Con QoS 0, `Publish submitted` indica que el cliente aceptó el envío local. Confirma que se almacenó revisando el canal. El firmware reintenta la conexión con una pausa de 10 segundos tras cada intento y envía una captura nueva en el siguiente intervalo. No reenvía por HTTP una publicación MQTT de resultado incierto.
 
 Para probar escenarios sin pulsar BOOT, el Monitor Serie (115200, fin de línea New Line) acepta los comandos `DEMO=GAS`, `DEMO=TEMP`, `DEMO=HUM`, `DEMO=MOV` y `DEMO=OFF`. Las demostraciones también funcionan mediante el botón físico.
 
-La integración con el **frontend** no está en este repositorio: será la fase posterior, después de probar y fusionar este firmware y de verificar ThingSpeak. El frontend necesitará un flujo de ingestión compatible (por ejemplo gateway/MQTT) para reflejar la misma telemetría.
+## Compilación y carga
 
-## Cómo compilar y probar
+1. Abre `sketch/sketch.ino` en Arduino IDE con los archivos `.h` y `.cpp` en la misma carpeta. Selecciona **DOIT ESP32 DEVKIT V1** (`esp32:esp32:esp32doit-devkit-v1`) y el puerto serie de la placa.
+2. Versiones verificadas con Arduino CLI 1.6.0 y Arduino ESP32 Core 3.3.5. Instala PubSubClient 2.8, ThingSpeak 2.1.1, DHT sensor library 1.4.6, Adafruit Unified Sensor 1.1.15, Adafruit SSD1306 2.5.18, Adafruit GFX Library 2.0.0 y Adafruit BusIO 1.17.4. WiFi y WiFiClientSecure vienen con el Core.
+3. Si no existe `sketch/secrets.h`, créalo copiando `sketch/secrets.example.h`. Completa la red Wi-Fi 2,4 GHz, `TS_CHANNEL`, `MQTT_CLIENT_ID`, `MQTT_USERNAME` y `MQTT_PASSWORD`. Mantén este archivo ignorado y la exportación TXT fuera del repositorio.
+4. Con la placa conectada por USB, pulsa **Verificar** y luego **Subir** en Arduino IDE. Si usas Arduino CLI, ejecuta lo siguiente desde la raíz y sustituye `COMx` por el puerto detectado.
 
-1. Descargar ZIP de **esta rama**, no `main`, y extraer la carpeta completa.
-2. Abrir `sketch/sketch.ino` en Arduino IDE, manteniendo los archivos `.h` y `.cpp` contiguos.
-3. Instalar bibliotecas: **ThingSpeak** de MathWorks, **DHT sensor library**, **Adafruit Unified Sensor**, **Adafruit SSD1306**, **Adafruit GFX** y **Adafruit BusIO**. La placa es **DOIT ESP32 DEVKIT V1**, Monitor Serie a **115200**.
-4. Copiar `sketch/secrets.example.h` a `sketch/secrets.h` y completar SSID Wi-Fi 2.4 GHz, contraseña, Channel ID y Write API Key. Nunca subir `secrets.h` a GitHub.
-5. Verificar el cableado y el divisor MQ-2 **con USB desconectado** antes de alimentar.
-6. Compilar, subir y comprobar OLED/LED/buzzer/sensores. Esperar estabilización.
-7. Verificar navegación BOOT, las cuatro demos y los mensajes `[TS]` con código **200**. Revisar los seis campos del canal y anotar la hora/escenario de cada prueba.
-8. Probar desconexión Wi-Fi y restauración; confirmar que LED y buzzer siguen respondiendo localmente.
+   ```powershell
+   $build = Join-Path $env:LOCALAPPDATA "ResQ/firmware-build"
+   arduino-cli board list
+   arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --output-dir $build sketch
+   arduino-cli upload --port COMx --fqbn esp32:esp32:esp32doit-devkit-v1 --input-dir $build sketch
+   arduino-cli monitor --port COMx --config baudrate=115200
+   ```
+
+   El binario contiene las credenciales del dispositivo. Conserva la compilación en el directorio privado fuera del repositorio.
+
+### Validación después de cargar
+
+1. Usa el monitor serie a **115200 baudios**, con fin de línea **New Line**. Espera `[MQTT] Transport selected`, `[WiFi] Conectado`, `[MQTT] Connected to ThingSpeak` y `[MQTT] Publish submitted (QoS 0)`. El arranque puede requerir tiempo para asociar el Wi-Fi, sincronizar el reloj y estabilizar los sensores.
+2. En ThingSpeak, abre el canal autorizado y comprueba que aparece una entrada nueva con fecha posterior al arranque y seis campos. Valida con sensores reales. El mensaje serie de QoS 0 por sí solo no confirma la entrada.
+3. En ResQ, abre el dispositivo existente y consulta sus mediciones. Comprueba que la hora de la lectura coincide con la entrada nueva del canal. La conectividad se actualiza cuando el importador reconoce una publicación reciente.
+4. Prueba una interrupción del Wi-Fi en condiciones controladas. El monitor debe informar de la pérdida y de la reconexión. Comprueba también que la OLED, los botones y las alarmas locales siguen respondiendo.
+
+### Volver a HTTP
+
+Añade `#define RESQ_USE_HTTP 1` y configura `TS_WRITE_KEY` en el archivo privado. Conserva el canal, vuelve a compilar y carga ese binario. El monitor mostrará `[HTTP] Transport selected` y `Write accepted (HTTP 200)` cuando corresponda. Este modo utiliza el publicador HTTP anterior, sin TLS. Para volver a MQTT, retira esa definición o ponla en `0` y carga una nueva compilación.
+
+### Prueba C++ sin red
+
+```sh
+g++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/fakes -I sketch tests/telemetry.cpp -o /tmp/resq-telemetry-test
+/tmp/resq-telemetry-test
+```
+
+La prueba verifica la codificación de los seis campos, la selección de transporte, los errores simulados de TLS y autenticación, y la reconexión. Los clientes simulados no abren sockets.
 
 ### Comprobaciones antes del merge
 
@@ -109,7 +147,7 @@ La integración con el **frontend** no está en este repositorio: será la fase 
 - [ ] Gas (solo DEMO): LED rojo fijo y dos pitidos.
 - [ ] Temperatura y humedad (solo DEMO): LED rojo fijo y dos pitidos (igual que gas).
 - [ ] Doble BOOT abre el menú, largo ejecuta demo; ninguna pulsación reinicia accidentalmente la placa.
-- [ ] Se publican seis fields de ThingSpeak y se ve código HTTP 200.
+- [ ] Se comprueba una entrada nueva en el canal con los seis campos.
 - [ ] Los eventos cortos PIR aparecen en Field 5.
 - [ ] Recuperación después de pérdida Wi-Fi sin perder alarmas locales.
 - [ ] No se publica `secrets.h`, ni datos privados.
@@ -122,11 +160,12 @@ La integración con el **frontend** no está en este repositorio: será la fase 
 - `AlarmBuzzer.h`: patrones no bloqueantes.
 - `OledStatusDisplay.h`: render y títulos de cada página.
 - `ResQMonitorDevice.h/.cpp`: integración de sensores, estado, salidas y nube.
-- `ThingSpeakPublisher.h`: mapeo de los seis fields.
+- `ThingSpeakPublisher.h`: tarea de publicación y selección de transporte.
+- `ThingSpeakMqtt.h` y `ThingSpeakTelemetry.h`: sesión MQTT/TLS, topic y formato de telemetría.
 
 
 ## Diagnóstico de hotspot Wi-Fi (iPhone)
 
 Si el Monitor Serie muestra `[TS] Sin WiFi, no se publica`, verificar que el SSID de `secrets.h` coincida con el nombre visible del hotspot; activar **Permitir a otros conectarse** y **Maximizar compatibilidad**; mantener el iPhone desbloqueado y visible en la pantalla Compartir Internet durante la asociación. Desactivar VPN/hotspot con limitaciones de operadores si corresponde. No compartir credenciales.
 
-La conexión arranca sin bloquear el circuito. El firmware imprime `[WiFi] Intentando conectar a SSID: ...`, luego `[WiFi] Conectado` y la IP si establece sesión. Si falla, muestra el código de estado cada 25 s y reinicia la asociación sin llamar a `WiFi.reconnect()` mientras ya se está conectando. Esto permite distinguir la conectividad de los errores de ThingSpeak; el mensaje `[TS] ... -> 200` confirma la escritura aceptada por el servicio.
+La conexión arranca sin bloquear el circuito. El firmware informa cuando intenta asociarse con la red configurada y cuando se conecta. Si falla, reintenta la asociación cada 25 s. Si Wi-Fi está conectado y MQTT falla, revisa el mensaje de hora, TLS o autenticación antes de cambiar el transporte.
