@@ -18,6 +18,7 @@ public:
             Serial.println("[WiFi] SSID faltante en secrets.h; monitoreo local activo");
             return false;
         }
+        WiFi.onEvent(logStationEvent);
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(false); // Reintentos controlados por poll().
         // Usar potencia normal para mejorar estabilidad con hotspot de iPhone.
@@ -71,6 +72,25 @@ public:
     }
 
 private:
+    // El callback se ejecuta en la tarea de eventos del SDK. Solo registra diagnostico.
+    static void logStationEvent(arduino_event_id_t event, arduino_event_info_t info) {
+        const char* stage;
+        switch(event) {
+            case ARDUINO_EVENT_WIFI_STA_START: stage="STA_START"; break;
+            case ARDUINO_EVENT_WIFI_STA_CONNECTED: stage="STA_CONNECTED (esperando IP)"; break;
+            case ARDUINO_EVENT_WIFI_STA_GOT_IP: stage="STA_GOT_IP"; break;
+            case ARDUINO_EVENT_WIFI_STA_LOST_IP: stage="STA_LOST_IP"; break;
+            case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: stage="STA_DISCONNECTED"; break;
+            default: return;
+        }
+        if(event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+            Serial.printf("[WiFi] t=%lums %s reason=%u\n", millis(), stage,
+                static_cast<unsigned int>(info.wifi_sta_disconnected.reason));
+        } else {
+            Serial.printf("[WiFi] t=%lums %s\n", millis(), stage);
+        }
+    }
+
     void startAttempt() {
         lastAttemptMs=millis();
         Serial.println("[WiFi] Intentando conectar a la red configurada");

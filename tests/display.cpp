@@ -222,6 +222,35 @@ void wifiPreservesAssociationWhileWaitingForIp() {
     configured.poll();
     assert(WiFi.begins == 2 && WiFi.disconnects == 0);
 }
+
+void wifiEventsReportStagesAndCodesWithoutCredentials() {
+    fake = {};
+    WiFi = {};
+    Serial.output.clear();
+    WiFiConnection configured("fixture-network", "fixture-key");
+    configured.begin();
+    assert(WiFi.callback);
+
+    WiFi.callback(ARDUINO_EVENT_WIFI_STA_START, {});
+    fake.now = 100;
+    WiFi.callback(ARDUINO_EVENT_WIFI_STA_CONNECTED, {});
+    fake.now = 500;
+    WiFi.callback(ARDUINO_EVENT_WIFI_STA_GOT_IP, {});
+    fake.now = 600;
+    WiFi.callback(ARDUINO_EVENT_WIFI_STA_LOST_IP, {});
+    fake.now = 700;
+    WiFi.callback(ARDUINO_EVENT_WIFI_STA_DISCONNECTED, {{201}});
+    WiFi.callback(ARDUINO_EVENT_OTHER, {});
+
+    assert(Serial.output.find("t=0ms STA_START") != std::string::npos);
+    assert(Serial.output.find("t=100ms STA_CONNECTED (esperando IP)") != std::string::npos);
+    assert(Serial.output.find("t=500ms STA_GOT_IP") != std::string::npos);
+    assert(Serial.output.find("t=600ms STA_LOST_IP") != std::string::npos);
+    assert(Serial.output.find("t=700ms STA_DISCONNECTED reason=201") != std::string::npos);
+    assert(Serial.output.find("fixture-network") == std::string::npos);
+    assert(Serial.output.find("fixture-key") == std::string::npos);
+    assert(WiFi.begins == 1 && WiFi.disconnects == 0);
+}
 }
 
 int main() {
@@ -230,5 +259,6 @@ int main() {
     demoGesturesContinueToWork();
     wifiPreservesAssociationWhileWaitingForIp();
     wifiRetryIsIndependentOfTelemetry();
-    std::puts("PASS: OLED navigation, persistent and overlapping alerts, GPIO output, BOOT gestures, offline/demo, Wi-Fi retries");
+    wifiEventsReportStagesAndCodesWithoutCredentials();
+    std::puts("PASS: OLED navigation, persistent and overlapping alerts, GPIO output, BOOT gestures, offline/demo, Wi-Fi retries and event diagnostics");
 }

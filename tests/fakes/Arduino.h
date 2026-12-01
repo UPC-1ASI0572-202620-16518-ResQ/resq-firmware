@@ -63,11 +63,15 @@ inline time_t fakeTime(time_t*) { return fake.epoch; }
 inline void configTime(long, int, const char*, const char*) { ++fake.timeRequests; }
 
 struct SerialFixture {
-    std::string input;
+    std::string input, output;
     bool available() const { return !input.empty(); }
     String readStringUntil(char) { return String(std::exchange(input, {})); }
     void println(const char*) {}
     template<class... Args>
-    void printf(const char*, Args...) {}
+    void printf(const char* format, Args... args) {
+        char line[160];
+        std::snprintf(line, sizeof(line), format, args...);
+        output += line;
+    }
 };
 inline SerialFixture Serial;
