@@ -41,14 +41,19 @@ Los estados ambientales y el movimiento se controlan **independientemente**:
 
 El PIR real se estabiliza durante 60 segundos. El MQ-2 tiene una espera inicial demostrativa de 120 segundos, insuficiente como validación de estabilidad/calibración comercial. Las mediciones del DHT22 se realizan cada 2 segundos. Los patrones de LED y buzzer no usan `delay()`.
 
-## OLED: tres páginas fijas
+## OLED y navegación durante alertas
 
-Una pulsación breve de **BOOT** cambia entre:
+Una pulsación breve de **BOOT** recorre las páginas:
 1. **RESQ / Principal:** gas, temperatura, humedad, PIR y alerta vigente.
 2. **RED / NUBE:** Wi-Fi, RSSI, estado ThingSpeak y segundos desde el último envío.
 3. **DIAGNÓSTICO:** estado DHT22, PIR y MQ-2.
+4. **ALERTA:** detalle disponible en el recorrido mientras exista una alerta.
 
-No hay rotación automática. Una alerta muestra un aviso destacado sobre la página seleccionada; al terminar se recupera la página anterior. La OLED muestra la etiqueta **DEMO** durante la simulación. Durante un escenario activo se indica su nombre.
+Al comenzar un episodio, la OLED puede abrir **ALERTA** una vez. Las pulsaciones de BOOT tienen prioridad. Puedes seguir navegando con la alarma activa, incluso si aparecen otras condiciones antes de que termine el mismo episodio. El buzzer y los LEDs mantienen su comportamiento en cualquier página.
+
+Cuando termina la alerta, la OLED conserva la página elegida. Si estás en **ALERTA**, se muestra `ALERTA FINALIZADA` hasta que pulses BOOT. Un episodio posterior puede volver a abrir **ALERTA**.
+
+El doble BOOT abre o cierra el menú DEMO. Dentro del menú, un toque elige el escenario y una pulsación larga lo inicia. Durante una demo activa, puedes navegar con pulsaciones cortas y cancelarla con una larga o doble. La OLED conserva la etiqueta **DEMO**.
 
 **Cuidado:** no mantener BOOT presionado mientras se reinicia el ESP32; GPIO0 participa en el modo de descarga del chip.
 
@@ -135,14 +140,16 @@ Añade `#define RESQ_USE_HTTP 1` y configura `TS_WRITE_KEY` en el archivo privad
 ```sh
 g++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/fakes -I sketch tests/telemetry.cpp -o /tmp/resq-telemetry-test
 /tmp/resq-telemetry-test
+g++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/fakes -I sketch tests/display.cpp sketch/ResQMonitorDevice.cpp -o /tmp/resq-display-test
+/tmp/resq-display-test
 ```
 
-La prueba verifica la codificación de los seis campos, la selección de transporte, los errores simulados de TLS y autenticación, y la reconexión. Los clientes simulados no abren sockets.
+La prueba verifica la codificación de los seis campos, la selección de transporte, los errores simulados de TLS y autenticación, y la reconexión. Los clientes simulados no abren sockets. La prueba de pantalla ejecuta el controlador con tiempo, GPIO, sensores y OLED simulados para verificar las páginas, los gestos de BOOT y las salidas durante las alertas.
 
 ### Comprobaciones antes del merge
 
 - [ ] Compila en Arduino IDE sin errores.
-- [ ] OLED muestra las tres páginas y recupera la última tras alerta.
+- [ ] BOOT cambia de página con una alerta activa. Al terminar, la página elegida se conserva.
 - [ ] LED amarillo y tres pitidos con PIR real; verde permanece según estado ambiental.
 - [ ] Gas (solo DEMO): LED rojo fijo y dos pitidos.
 - [ ] Temperatura y humedad (solo DEMO): LED rojo fijo y dos pitidos (igual que gas).
