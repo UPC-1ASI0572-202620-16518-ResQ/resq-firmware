@@ -154,16 +154,17 @@ void wifiRetryIsIndependentOfTelemetry() {
     WiFi = {};
     WiFiConnection configured("fixture-network", "fixture-key");
     assert(!configured.begin() && WiFi.begins == 1 && !WiFi.autoReconnect);
+    fake.wifi = WL_NO_SSID_AVAIL;
     fake.now = 24999;
     configured.poll();
     assert(WiFi.begins == 1 && WiFi.disconnects == 0);
     fake.now = 25000;
     configured.poll();
-    assert(WiFi.begins == 2 && WiFi.disconnects == 1);
+    assert(WiFi.begins == 2 && WiFi.disconnects == 0);
     fake.wifi = WL_CONNECTED;
     configured.poll();
     assert(configured.getRssiDbm() == -60);
-    fake.wifi = 0;
+    fake.wifi = WL_DISCONNECTED;
     fake.now = 26000;
     configured.poll();
     fake.now = 50999;
@@ -171,7 +172,7 @@ void wifiRetryIsIndependentOfTelemetry() {
     assert(configured.getRssiDbm() == 0 && WiFi.begins == 2);
     fake.now = 51000;
     configured.poll();
-    assert(WiFi.begins == 3 && WiFi.disconnects == 2);
+    assert(WiFi.begins == 3 && WiFi.disconnects == 0);
 
     WiFiConnection missing("", "");
     assert(!missing.begin());
@@ -179,12 +180,55 @@ void wifiRetryIsIndependentOfTelemetry() {
     missing.poll();
     assert(WiFi.begins == 3 && fake.tlsAttempts == 0 && fake.mqttAttempts == 0);
 }
+
+void wifiPreservesAssociationWhileWaitingForIp() {
+    fake = {};
+    WiFi = {};
+    fake.wifi = WL_DISCONNECTED;
+    WiFiConnection configured("fixture-network", "fixture-key");
+    assert(!configured.begin());
+
+    // The AP can associate just as the original retry timer expires.
+    fake.now = 24999;
+    fake.wifi = WL_IDLE_STATUS;
+    WiFi.STA.associated = true;
+    configured.poll();
+    fake.now = 25000;
+    configured.poll();
+    assert(WiFi.begins == 1 && WiFi.disconnects == 0);
+
+    // Protect the link even when the status event has not caught up with it.
+    fake.now = 51000;
+    fake.wifi = WL_DISCONNECTED;
+    configured.poll();
+    assert(WiFi.begins == 1 && WiFi.disconnects == 0);
+
+    fake.wifi = WL_CONNECTED;
+    configured.poll();
+    assert(configured.getRssiDbm() == -60);
+
+    // A lost IPv4 lease does not mean that the station left the AP.
+    fake.now = 52000;
+    fake.wifi = WL_IDLE_STATUS;
+    configured.poll();
+    fake.now = 77000;
+    configured.poll();
+    assert(WiFi.begins == 1 && WiFi.disconnects == 0);
+
+    // An actual disconnection still permits recovery.
+    fake.wifi = WL_DISCONNECTED;
+    WiFi.STA.associated = false;
+    fake.now = 102000;
+    configured.poll();
+    assert(WiFi.begins == 2 && WiFi.disconnects == 0);
+}
 }
 
 int main() {
     persistentAlertKeepsTheChosenPage();
     manualSelectionWinsOverAlertDetectedByThePress();
     demoGesturesContinueToWork();
+    wifiPreservesAssociationWhileWaitingForIp();
     wifiRetryIsIndependentOfTelemetry();
     std::puts("PASS: OLED navigation, persistent and overlapping alerts, GPIO output, BOOT gestures, offline/demo, Wi-Fi retries");
 }

@@ -2,6 +2,7 @@
 #include "Arduino.h"
 
 using wl_status_t = int;
+constexpr wl_status_t WL_IDLE_STATUS = 0, WL_NO_SSID_AVAIL = 1, WL_DISCONNECTED = 6;
 constexpr int WIFI_STA = 1, WIFI_POWER_19_5dBm = 78;
 
 struct FakeIp {
@@ -11,6 +12,10 @@ struct FakeIp {
 struct WiFiFixture {
     unsigned begins = 0, disconnects = 0;
     bool autoReconnect = true;
+    struct Station {
+        bool associated = false;
+        bool connected() const { return associated; }
+    } STA;
     int status() const { return fake.wifi; }
     void mode(int) {}
     void setAutoReconnect(bool enabled) { autoReconnect = enabled; }

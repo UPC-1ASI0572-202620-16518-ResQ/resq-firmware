@@ -8,7 +8,6 @@
 // Evita llamadas WiFi.reconnect() cuando el driver sigue asociandose.
 class WiFiConnection {
 public:
-    static constexpr unsigned long CONNECT_TIMEOUT_MS = 25000UL;
     static constexpr unsigned long RETRY_INTERVAL_MS = 25000UL;
 
     WiFiConnection(const char* networkName, const char* networkPassword)
@@ -48,11 +47,15 @@ public:
             return;
         }
 
-        // No volver a conectar mientras un intento anterior puede estar activo.
-        // Si se agota el plazo, reiniciar la asociacion y dejar diagnostico.
         if(now-lastAttemptMs < RETRY_INTERVAL_MS) return;
+        // En ESP32 WL_IDLE_STATUS tambien indica enlace activo a la espera de IP.
+        // Consultar el enlace por separado protege la transicion antes del evento de estado.
+        if(status==WL_IDLE_STATUS || WiFi.STA.connected()) {
+            lastAttemptMs=now;
+            Serial.println("[WiFi] Esperando IP; se conserva la asociacion");
+            return;
+        }
         Serial.printf("[WiFi] Reintento; estado anterior=%d\n",static_cast<int>(status));
-        WiFi.disconnect(false,false);
         startAttempt();
     }
 
