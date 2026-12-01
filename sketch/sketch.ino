@@ -14,6 +14,19 @@
 #include "secrets.h"
 #include "ResQMonitorDevice.h"
 
+#ifndef MQTT_CLIENT_ID
+#define MQTT_CLIENT_ID ""
+#endif
+#ifndef MQTT_USERNAME
+#define MQTT_USERNAME ""
+#endif
+#ifndef MQTT_PASSWORD
+#define MQTT_PASSWORD ""
+#endif
+#ifndef RESQ_USE_HTTP
+#define RESQ_USE_HTTP 0
+#endif
+
 static const char PRODUCT_NAME[] = "ResQ";
 static const char TEAM_NAME[] = "Fernando, Gonzalo, Pedro, Fabricio y Eduardo";
 static const unsigned long SERIAL_BAUD_RATE = 115200;
@@ -48,6 +61,10 @@ static const CloudCredentials CLOUD = {
     .wifiPassword = WIFI_PASS,
     .channelId = TS_CHANNEL,
     .writeApiKey = TS_WRITE_KEY,
+    .mqttClientId = MQTT_CLIENT_ID,
+    .mqttUsername = MQTT_USERNAME,
+    .mqttPassword = MQTT_PASSWORD,
+    .transport = selectThingSpeakTransport(RESQ_USE_HTTP),
 };
 
 static ResQMonitorDevice resqMonitor(RESQ_PINS, LAB_ROUTE, REAL_SENSORS, CLOUD);

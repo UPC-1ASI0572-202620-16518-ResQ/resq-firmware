@@ -7,7 +7,6 @@
  * @author ResQ IoT development team
  */
 
-#include <Arduino.h>
 #include <math.h>
 
 /**
@@ -27,9 +26,11 @@ public:
      * @param statusMessage Text for the ThingSpeak status, or nullptr to send none.
      */
     SafetyStatusRecord(int gasRawLevel, float temperatureCelsius, int rssiDbm, bool isAlarmOn,
-                       bool isMotionDetected, float humidityPercent, const char* statusMessage)
+                       bool isMotionDetected, float humidityPercent, const char* statusMessage,
+                       const char* sourceLabel = nullptr)
         : gasRawLevel(gasRawLevel), temperatureCelsius(temperatureCelsius), rssiDbm(rssiDbm),
-          isAlarmOn(isAlarmOn), isMotionDetected(isMotionDetected), humidityPercent(humidityPercent), statusMessage(statusMessage) {}
+          isAlarmOn(isAlarmOn), isMotionDetected(isMotionDetected), humidityPercent(humidityPercent),
+          statusMessage(statusMessage), sourceLabel(sourceLabel) {}
 
     int getGasRawLevel() const { return gasRawLevel; }
     float getTemperatureCelsius() const { return temperatureCelsius; }
@@ -43,6 +44,7 @@ public:
     int getMotionFlag() const { return isMotionDetected ? 1 : 0; }
     bool hasStatusMessage() const { return statusMessage != nullptr; }
     const char* getStatusMessage() const { return statusMessage; }
+    const char* getSourceLabel() const { return sourceLabel; }
 
 private:
     int gasRawLevel;
@@ -52,6 +54,7 @@ private:
     bool isMotionDetected;
     float humidityPercent;
     const char* statusMessage;
+    const char* sourceLabel;
 };
 
 #endif // SAFETY_STATUS_RECORD_H

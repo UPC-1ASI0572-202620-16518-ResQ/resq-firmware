@@ -5,7 +5,7 @@
 #include "ResQConfig.h"
 
 // Los escenarios se procesan como mediciones habituales, no como una ruta
-// paralela. ThingSpeak recibe los mismos seis fields sin indicadores extra.
+// paralela. Los seis fields se mantienen; el status identifica la simulacion.
 enum class DemoScenario : uint8_t { GAS=0, TEMPERATURE=1, HUMIDITY=2, MOTION=3 };
 class DemoController {
 public:
@@ -28,9 +28,13 @@ public:
         menu = false;
         delivered = false;
         startedAt = now;
+        if (++generation == 0) ++generation;
     }
     void stop() { running = false; menu = false; delivered = false; }
-    void acknowledgePublish() { if (running) delivered = true; }
+    unsigned long publicationToken() const { return running ? generation : 0; }
+    void acknowledgePublish(unsigned long token) {
+        if (running && token == generation) delivered = true;
+    }
     void update(unsigned long now) {
         if (running && ((delivered && now-startedAt >= ResQConfig::DEMO_MIN_MS)
                      || now-startedAt >= ResQConfig::DEMO_MAX_MS)) {
@@ -51,6 +55,7 @@ private:
     bool running = false;
     bool delivered = false;
     unsigned long startedAt = 0;
+    unsigned long generation = 0;
     DemoScenario choice = DemoScenario::GAS;
 };
 #endif

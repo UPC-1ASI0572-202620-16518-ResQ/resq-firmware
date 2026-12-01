@@ -32,6 +32,10 @@ struct CloudCredentials {
     const char* wifiPassword;
     unsigned long channelId;
     const char* writeApiKey;
+    const char* mqttClientId;
+    const char* mqttUsername;
+    const char* mqttPassword;
+    ThingSpeakTransport transport;
 };
 
 // ResQ 2.0: sensado real, overlay de demo, controles locales y publicacion.
@@ -64,30 +68,39 @@ private:
     bool realMotion=false, realDhtOk=false;
     unsigned long motionHoldUntil=0;
     bool pendingMotionCloud=false;
+    bool pendingSimulatedMotion=false;
+    bool pendingPublish=false;
+    unsigned long motionRevision=0, sentMotionRevision=0, sentDemoToken=0;
 
     float temperatureCelsius=NAN, humidityPercent=NAN;
     int gasRawLevel=0;
     bool isMotionDetected=false, isReadingValid=false;
     bool gasDanger=false, ambientCaution=false, ambientDanger=false;
     bool realDanger=false, isAlarmSilenced=false;
-    bool oledOk=false, hadAlert=false;
+    bool oledOk=false;
     bool gasLatch=false, tempLatch=false, humidityLatch=false;
     int lastPublishResult=0;
-    unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudOkMs=0;
-    enum class Page { HOME, NETWORK, DIAGNOSTICS };
+    unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudSentMs=0;
+    enum class Page { HOME, NETWORK, DIAGNOSTICS, ALERT };
     Page page=Page::HOME;
+    enum class DisplayAlertState { READY, ACTIVE, CLEARING };
+    DisplayAlertState displayAlertState=DisplayAlertState::READY;
+    static constexpr unsigned long DISPLAY_ALERT_CLEAR_MS=6000UL;
+    unsigned long displayClearSinceMs=0;
 
     bool usesRealGas() const;
     bool usesRealTemperature() const;
     bool usesRealMotion() const;
     bool usesAlarmLogic() const;
-    void handleButton(ButtonEvent event);
+    bool handleButton(ButtonEvent event);
     void handleConsoleCommand(const ConsoleCommand& command);
     void takeReadings();
     void evaluateState();
     void applyOutputs();
-    void refreshDisplay();
+    bool hasDisplayAlert() const;
+    void refreshDisplay(bool manualNavigation = false);
     void publishToCloud();
+    void pollPublishResult();
     void printHelp() const;
     bool pirReady() const;
     bool gasReady() const;
