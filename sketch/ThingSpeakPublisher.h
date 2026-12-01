@@ -52,12 +52,20 @@ public:
 
     void begin() {
         static_assert(std::is_trivially_copyable<SafetyStatusRecord>::value, "Queue requires a value snapshot");
-        if (!configured) return;
-        if (usesMqtt() ? !mqtt.begin() : !ThingSpeak.begin(networkClient)) return;
+        Serial.printf("[%s] Transport selected\n", transportLabel());
+        if (!configured) {
+            Serial.printf("[%s] Channel or credentials missing; telemetry disabled\n", transportLabel());
+            return;
+        }
+        if (usesMqtt() ? !mqtt.begin() : !ThingSpeak.begin(networkClient)) {
+            Serial.printf("[%s] Transport initialization failed\n", transportLabel());
+            return;
+        }
         samples = xQueueCreate(1, sizeof(SafetyStatusRecord));
         results = xQueueCreate(1, sizeof(int));
         ready = samples && results && xTaskCreate(runTask, "resq-telemetry", 10240, this, 1, nullptr) == pdPASS;
         if (!ready) {
+            Serial.printf("[%s] Could not start telemetry task\n", transportLabel());
             if (samples) vQueueDelete(samples);
             if (results) vQueueDelete(results);
         }
@@ -71,9 +79,11 @@ public:
         return ready && xQueueReceive(results, &result, 0) == pdPASS;
     }
 
-    bool usesMqtt() const { return transport == ThingSpeakTransport::MQTT; }
+    const char* transportLabel() const { return usesMqtt() ? "MQTT" : "HTTP"; }
 
 private:
+    bool usesMqtt() const { return transport == ThingSpeakTransport::MQTT; }
+
     static void runTask(void* owner) { static_cast<ThingSpeakPublisher*>(owner)->run(); }
 
     void run() {
@@ -100,6 +110,7 @@ private:
         char status[48];
         if (!formatThingSpeakStatus(status, sizeof(status), record)) return RESULT_LOCAL_ERROR;
         if (*status) ThingSpeak.setStatus(status);
+        Serial.println("[HTTP] Publish attempt");
         return ThingSpeak.writeFields(channelId, writeApiKey);
     }
 
@@ -107,10 +118,12 @@ public:
     static const char* describeResult(int resultCode) {
         switch (resultCode) {
             case RESULT_INVALID_SAMPLE: return "muestra invalida: envio omitido";
-            case RESULT_OK: return "envio correcto";
+            case RESULT_OK: return "Write accepted (HTTP 200)";
+            case RESULT_MQTT_SUBMITTED: return "Publish submitted (QoS 0)";
+            case RESULT_LOCAL_ERROR: return "Local publish error";
             case RESULT_BAD_API_KEY: return "Write API Key incorrecta: revisa secrets.h";
             case RESULT_TOO_SOON: return "enviado antes de 15 s";
-            case RESULT_NO_CONNECTION: return "sin conexion a ThingSpeak: revisa hotspot";
+            case RESULT_NO_CONNECTION: return "No publish connection";
             default: return "error, revisa Wi-Fi y secrets.h";
         }
     }

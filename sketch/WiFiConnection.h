@@ -15,6 +15,10 @@ public:
         : networkName(networkName), networkPassword(networkPassword) {}
 
     bool begin() {
+        if (!networkName || !*networkName) {
+            Serial.println("[WiFi] SSID faltante en secrets.h; monitoreo local activo");
+            return false;
+        }
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(false); // Reintentos controlados por poll().
         // Usar potencia normal para mejorar estabilidad con hotspot de iPhone.
@@ -24,6 +28,7 @@ public:
     }
 
     void poll() {
+        if (!networkName || !*networkName) return;
         const unsigned long now=millis();
         const wl_status_t status=WiFi.status();
 
@@ -65,7 +70,7 @@ public:
 private:
     void startAttempt() {
         lastAttemptMs=millis();
-        Serial.printf("[WiFi] Intentando conectar a SSID: %s\n", networkName);
+        Serial.println("[WiFi] Intentando conectar a la red configurada");
         // No imprimir nunca la clave de la red.
         WiFi.begin(networkName,networkPassword);
     }

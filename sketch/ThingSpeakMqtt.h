@@ -25,26 +25,44 @@ public:
 
     void poll() {
         if (WiFi.status() != WL_CONNECTED) {
-            if (connected) tls.stop();
-            connected = false;
+            if (connected) {
+                Serial.println("[MQTT] Connection lost: Wi-Fi offline");
+                tls.stop();
+                connected = false;
+            }
             clockRequested = false;
             return;
         }
         if (time(nullptr) < 1704067200) { // Reject the ESP32's unset clock before TLS.
             if (!clockRequested) {
+                Serial.println("[MQTT] Waiting for network time before TLS");
                 configTime(0, 0, "pool.ntp.org", "time.google.com");
                 clockRequested = true;
             }
             return;
         }
-        if (connected && mqtt.loop()) return;
-        connected = false;
+        if (connected) {
+            if (mqtt.loop()) return;
+            Serial.println("[MQTT] Connection lost");
+            tls.stop();
+            connected = false;
+        }
         const unsigned long now = millis();
         if (attempted && now - lastAttempt < 10000UL) return;
         attempted = true;
         tls.stop();
-        if (tls.connect(broker, port, 4000) == 1) {
-            connected = mqtt.connect(clientId, username, password, nullptr, 0, false, nullptr, true);
+        if (tls.connect(broker, port, 4000) != 1) {
+            char detail[96];
+            Serial.printf("[MQTT] TLS connection failed (code %d)\n", tls.lastError(detail, sizeof(detail)));
+        } else if (mqtt.connect(clientId, username, password, nullptr, 0, false, nullptr, true)) {
+            connected = true;
+            Serial.println(wasConnected ? "[MQTT] Reconnected to ThingSpeak" : "[MQTT] Connected to ThingSpeak");
+            wasConnected = true;
+        } else {
+            const int state = mqtt.state();
+            const bool authRejected = state == MQTT_CONNECT_BAD_CREDENTIALS || state == MQTT_CONNECT_UNAUTHORIZED;
+            Serial.printf("[MQTT] %s (code %d)\n",
+                authRejected ? "Authentication rejected" : "Broker connection failed", state);
         }
         if (!connected) tls.stop();
         lastAttempt = millis();
@@ -54,6 +72,7 @@ public:
         if (!connected || !mqtt.connected()) return -301;
         char payload[256];
         if (!formatThingSpeakPayload(payload, sizeof(payload), record)) return -1002;
+        Serial.println("[MQTT] Publish attempt");
         return mqtt.publish(topic, payload, false) ? SUBMITTED : -1002; // QoS 0, retain=false.
     }
 
@@ -94,5 +113,6 @@ MrY=
     unsigned long lastAttempt = 0;
     bool attempted = false;
     bool connected = false;
+    bool wasConnected = false;
     bool clockRequested = false;
 };

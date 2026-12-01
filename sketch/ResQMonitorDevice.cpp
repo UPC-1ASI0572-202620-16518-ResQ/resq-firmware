@@ -382,6 +382,7 @@ void ResQMonitorDevice::publishToCloud() {
         sentDemoToken=demo.publicationToken();
     } else {
         lastPublishResult=ThingSpeakPublisher::RESULT_LOCAL_ERROR;
+        Serial.printf("[%s] Snapshot could not be queued\n", thingSpeakPublisher.transportLabel());
     }
 }
 
@@ -389,7 +390,8 @@ void ResQMonitorDevice::pollPublishResult() {
     if(!thingSpeakPublisher.receiveResult(lastPublishResult)) return;
     pendingPublish=false;
     lastPublishMs=millis(); // Espera el intervalo completo despues de terminar el intento.
-    Serial.printf("[TS] Resultado local: %d\n",lastPublishResult);
+    Serial.printf("[%s] %s (result %d)\n", thingSpeakPublisher.transportLabel(),
+        ThingSpeakPublisher::describeResult(lastPublishResult), lastPublishResult);
     if(lastPublishResult==ThingSpeakPublisher::RESULT_OK ||
        lastPublishResult==ThingSpeakPublisher::RESULT_MQTT_SUBMITTED) {
         lastCloudSentMs=lastPublishMs;
