@@ -35,6 +35,7 @@ struct CloudCredentials {
     const char* mqttClientId;
     const char* mqttUsername;
     const char* mqttPassword;
+    ThingSpeakTransport transport;
 };
 
 // ResQ 2.0: sensado real, overlay de demo, controles locales y publicacion.

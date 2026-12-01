@@ -44,13 +44,16 @@ public:
     static constexpr int RESULT_LOCAL_ERROR = -1002;
 
     ThingSpeakPublisher(unsigned long channelId, const char* writeApiKey,
-                        const char* clientId, const char* username, const char* password)
+                        const char* clientId, const char* username, const char* password,
+                        ThingSpeakTransport transport)
         : channelId(channelId), writeApiKey(writeApiKey), mqtt(channelId, clientId, username, password),
-          useMqtt(clientId && *clientId && username && *username && password && *password) {}
+          transport(transport), configured(channelId != 0 &&
+              hasThingSpeakCredentials(transport, writeApiKey, clientId, username, password)) {}
 
     void begin() {
         static_assert(std::is_trivially_copyable<SafetyStatusRecord>::value, "Queue requires a value snapshot");
-        if (useMqtt ? !mqtt.begin() : !ThingSpeak.begin(networkClient)) return;
+        if (!configured) return;
+        if (usesMqtt() ? !mqtt.begin() : !ThingSpeak.begin(networkClient)) return;
         samples = xQueueCreate(1, sizeof(SafetyStatusRecord));
         results = xQueueCreate(1, sizeof(int));
         ready = samples && results && xTaskCreate(runTask, "resq-telemetry", 10240, this, 1, nullptr) == pdPASS;
@@ -68,16 +71,18 @@ public:
         return ready && xQueueReceive(results, &result, 0) == pdPASS;
     }
 
+    bool usesMqtt() const { return transport == ThingSpeakTransport::MQTT; }
+
 private:
     static void runTask(void* owner) { static_cast<ThingSpeakPublisher*>(owner)->run(); }
 
     void run() {
         SafetyStatusRecord sample(0, 0, 0, false, false, 0, nullptr);
         for (;;) {
-            if (useMqtt) mqtt.poll();
+            if (usesMqtt()) mqtt.poll();
             if (xQueueReceive(samples, &sample, pdMS_TO_TICKS(100)) == pdPASS) {
                 const int result = WiFi.status() == WL_CONNECTED
-                    ? (useMqtt ? mqtt.publish(sample) : publishHttp(sample))
+                    ? (usesMqtt() ? mqtt.publish(sample) : publishHttp(sample))
                     : RESULT_NO_CONNECTION;
                 xQueueOverwrite(results, &result);
             }
@@ -115,7 +120,8 @@ private:
     unsigned long channelId;
     const char* writeApiKey;
     ThingSpeakMqtt mqtt;
-    bool useMqtt;
+    const ThingSpeakTransport transport;
+    const bool configured;
     bool ready = false;
     QueueHandle_t samples = nullptr;
     QueueHandle_t results = nullptr;

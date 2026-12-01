@@ -23,6 +23,9 @@
 #ifndef MQTT_PASSWORD
 #define MQTT_PASSWORD ""
 #endif
+#ifndef RESQ_USE_HTTP
+#define RESQ_USE_HTTP 0
+#endif
 
 static const char PRODUCT_NAME[] = "ResQ";
 static const char TEAM_NAME[] = "Fernando, Gonzalo, Pedro, Fabricio y Eduardo";
@@ -61,6 +64,7 @@ static const CloudCredentials CLOUD = {
     .mqttClientId = MQTT_CLIENT_ID,
     .mqttUsername = MQTT_USERNAME,
     .mqttPassword = MQTT_PASSWORD,
+    .transport = selectThingSpeakTransport(RESQ_USE_HTTP),
 };
 
 static ResQMonitorDevice resqMonitor(RESQ_PINS, LAB_ROUTE, REAL_SENSORS, CLOUD);

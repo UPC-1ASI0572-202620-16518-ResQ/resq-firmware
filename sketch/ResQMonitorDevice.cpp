@@ -18,7 +18,7 @@ ResQMonitorDevice::ResQMonitorDevice(
       statusDisplay(DISPLAY_I2C_ADDRESS,p.displaySdaPin,p.displaySclPin,"RESQ"),
       wifiConnection(credentials.wifiSsid, credentials.wifiPassword),
       thingSpeakPublisher(credentials.channelId, credentials.writeApiKey,
-          credentials.mqttClientId, credentials.mqttUsername, credentials.mqttPassword),
+          credentials.mqttClientId, credentials.mqttUsername, credentials.mqttPassword, credentials.transport),
       route(r),realSensors(sensors) {}
 
 bool ResQMonitorDevice::usesRealGas() const {

@@ -3,6 +3,18 @@
 #include <cstdio>
 #include "SafetyStatusRecord.h"
 
+enum class ThingSpeakTransport { MQTT, HTTP };
+
+constexpr ThingSpeakTransport selectThingSpeakTransport(bool useHttp) {
+    return useHttp ? ThingSpeakTransport::HTTP : ThingSpeakTransport::MQTT;
+}
+
+inline bool hasThingSpeakCredentials(ThingSpeakTransport transport, const char* writeApiKey,
+                                      const char* clientId, const char* username, const char* password) {
+    return transport == ThingSpeakTransport::HTTP ? writeApiKey && *writeApiKey
+        : clientId && *clientId && username && *username && password && *password;
+}
+
 inline bool formatThingSpeakTopic(char* output, size_t size, unsigned long channelId) {
     if (channelId == 0) return false;
     const int length = snprintf(output, size, "channels/%lu/publish", channelId);
