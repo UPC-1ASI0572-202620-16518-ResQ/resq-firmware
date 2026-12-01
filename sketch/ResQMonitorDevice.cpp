@@ -17,7 +17,8 @@ ResQMonitorDevice::ResQMonitorDevice(
       alarmBuzzer(p.buzzerPin),
       statusDisplay(DISPLAY_I2C_ADDRESS,p.displaySdaPin,p.displaySclPin,"RESQ"),
       wifiConnection(credentials.wifiSsid, credentials.wifiPassword),
-      thingSpeakPublisher(credentials.channelId, credentials.writeApiKey),
+      thingSpeakPublisher(credentials.channelId, credentials.writeApiKey,
+          credentials.mqttClientId, credentials.mqttUsername, credentials.mqttPassword),
       route(r),realSensors(sensors) {}
 
 bool ResQMonitorDevice::usesRealGas() const {
@@ -91,7 +92,8 @@ void ResQMonitorDevice::update() {
         lastUiMs=millis();
         refreshDisplay();
     }
-    if(millis()-lastPublishMs>=ResQConfig::PUBLISH_INTERVAL_MS) publishToCloud();
+    pollPublishResult();
+    if(!pendingPublish && millis()-lastPublishMs>=ResQConfig::PUBLISH_INTERVAL_MS) publishToCloud();
 }
 
 void ResQMonitorDevice::handleButton(ButtonEvent event) {
@@ -176,6 +178,8 @@ void ResQMonitorDevice::takeReadings() {
     if(pirReady() && rawMotion) {
         motionHoldUntil=now+ResQConfig::MOTION_LATCH_MS;
         pendingMotionCloud=true;
+        pendingSimulatedMotion |= !usesRealMotion();
+        ++motionRevision;
     }
     realMotion=pirReady() && static_cast<int32_t>(motionHoldUntil-now)>0;
 
@@ -197,6 +201,8 @@ void ResQMonitorDevice::takeReadings() {
             case DemoScenario::MOTION:
                 isMotionDetected=true;
                 pendingMotionCloud=true;
+                pendingSimulatedMotion=true;
+                ++motionRevision;
                 break;
         }
     }
@@ -331,10 +337,11 @@ void ResQMonitorDevice::refreshDisplay() {
         statusDisplay.setLine(0,wifiConnection.isConnected()?"WiFi: CONECTADO":"WiFi: SIN RED");
         snprintf(line,sizeof(line),"RSSI: %d dBm",wifiConnection.getRssiDbm());
         statusDisplay.setLine(1,line);
-        snprintf(line,sizeof(line),"ThingSpeak: %s",lastPublishResult==200?"OK":lastPublishResult==0?"ESPERA":"ERROR");
+        const bool mqttSubmitted = lastPublishResult==ThingSpeakPublisher::RESULT_MQTT_SUBMITTED;
+        snprintf(line,sizeof(line),"ThingSpeak: %s",mqttSubmitted?"MQTT ENV":lastPublishResult==200?"HTTP OK":lastPublishResult==0?"ESPERA":"ERROR");
         statusDisplay.setLine(2,line);
-        if(lastCloudOkMs>0) snprintf(line,sizeof(line),"Ultimo OK: %lus",(millis()-lastCloudOkMs)/1000UL);
-        else snprintf(line,sizeof(line),"Sin envio confirmado");
+        if(lastCloudSentMs>0) snprintf(line,sizeof(line),"Ultimo envio: %lus",(millis()-lastCloudSentMs)/1000UL);
+        else snprintf(line,sizeof(line),"Sin envios");
         statusDisplay.setLine(3,line);
     } else {
         statusDisplay.setTitle("DIAGNOSTICO");
@@ -364,18 +371,33 @@ void ResQMonitorDevice::publishToCloud() {
     const bool motionToPublish=isMotionDetected || pendingMotionCloud;
     const bool alertToPublish=gasDanger || (gasReady() && gasRawLevel>=ResQConfig::GAS_PRECAUCION)
         || tempLatch || humidityLatch || motionToPublish;
-    const char* status=alertName();
-    SafetyStatusRecord record(gasRawLevel,temperatureCelsius,
-        wifiConnection.getRssiDbm(),alertToPublish,motionToPublish,humidityPercent,status);
-    lastPublishResult=thingSpeakPublisher.publish(record);
-    lastPublishMs=millis(); // evita enviar muy seguido tras peticion HTTP
-    Serial.printf("[TS] gas=%d temp=%.1f hum=%.1f mov=%d alerta=%d -> %d\n",
-        gasRawLevel,temperatureCelsius,humidityPercent,
-        motionToPublish?1:0,alertToPublish?1:0,lastPublishResult);
-    if(lastPublishResult==ThingSpeakPublisher::RESULT_OK) {
-        lastCloudOkMs=millis();
-        pendingMotionCloud=false;
-        demo.acknowledgePublish();
+    const char* source = demo.active() ? "DEMO" :
+        (!usesRealGas() || !usesRealTemperature() || !usesRealMotion() || pendingSimulatedMotion)
+            ? "SIMULATED" : nullptr;
+    const SafetyStatusRecord record(gasRawLevel,temperatureCelsius,
+        wifiConnection.getRssiDbm(),alertToPublish,motionToPublish,humidityPercent,alertName(),source);
+    pendingPublish=thingSpeakPublisher.submit(record);
+    if(pendingPublish) {
+        sentMotionRevision=motionRevision;
+        sentDemoToken=demo.publicationToken();
+    } else {
+        lastPublishResult=ThingSpeakPublisher::RESULT_LOCAL_ERROR;
+    }
+}
+
+void ResQMonitorDevice::pollPublishResult() {
+    if(!thingSpeakPublisher.receiveResult(lastPublishResult)) return;
+    pendingPublish=false;
+    lastPublishMs=millis(); // Espera el intervalo completo despues de terminar el intento.
+    Serial.printf("[TS] Resultado local: %d\n",lastPublishResult);
+    if(lastPublishResult==ThingSpeakPublisher::RESULT_OK ||
+       lastPublishResult==ThingSpeakPublisher::RESULT_MQTT_SUBMITTED) {
+        lastCloudSentMs=lastPublishMs;
+        if(sentMotionRevision==motionRevision) {
+            pendingMotionCloud=false;
+            pendingSimulatedMotion=false;
+        }
+        demo.acknowledgePublish(sentDemoToken);
     }
 }
 

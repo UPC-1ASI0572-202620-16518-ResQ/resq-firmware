@@ -32,6 +32,9 @@ struct CloudCredentials {
     const char* wifiPassword;
     unsigned long channelId;
     const char* writeApiKey;
+    const char* mqttClientId;
+    const char* mqttUsername;
+    const char* mqttPassword;
 };
 
 // ResQ 2.0: sensado real, overlay de demo, controles locales y publicacion.
@@ -64,6 +67,9 @@ private:
     bool realMotion=false, realDhtOk=false;
     unsigned long motionHoldUntil=0;
     bool pendingMotionCloud=false;
+    bool pendingSimulatedMotion=false;
+    bool pendingPublish=false;
+    unsigned long motionRevision=0, sentMotionRevision=0, sentDemoToken=0;
 
     float temperatureCelsius=NAN, humidityPercent=NAN;
     int gasRawLevel=0;
@@ -73,7 +79,7 @@ private:
     bool oledOk=false, hadAlert=false;
     bool gasLatch=false, tempLatch=false, humidityLatch=false;
     int lastPublishResult=0;
-    unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudOkMs=0;
+    unsigned long bootMs=0, lastReadingMs=0, lastOutputMs=0, lastUiMs=0, lastPublishMs=0, lastCloudSentMs=0;
     enum class Page { HOME, NETWORK, DIAGNOSTICS };
     Page page=Page::HOME;
 
@@ -88,6 +94,7 @@ private:
     void applyOutputs();
     void refreshDisplay();
     void publishToCloud();
+    void pollPublishResult();
     void printHelp() const;
     bool pirReady() const;
     bool gasReady() const;
