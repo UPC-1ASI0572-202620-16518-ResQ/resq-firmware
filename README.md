@@ -2,7 +2,7 @@
 
 Firmware del prototipo físico ResQ: monitoreo ambiental, detección de movimiento, alertas locales, OLED interactiva y publicación a ThingSpeak.
 
- > **Estado:** versión integrada para pruebas académicas; validar en hardware después de cualquier cambio de firmware.
+> **Estado:** versión integrada para pruebas académicas; validar en hardware después de cualquier cambio de firmware.
 >
 > **Seguridad:** prototipo académico. No reemplaza un detector certificado de gas, incendios o intrusión. Las lecturas MQ-2 en ADC **no son ppm**, y los umbrales requieren calibración.
 
@@ -10,7 +10,7 @@ Firmware del prototipo físico ResQ: monitoreo ambiental, detección de movimien
 
 | Elemento | Conexión ESP32 |
 |---|---|
-| OLED 128×64 SSD1306 | SDA GPIO21, SCL GPIO19, VCC 3V3, GND |
+| OLED 128×64 SSD1306 (I²C 0x3C) | SDA GPIO21, SCL GPIO19, VCC 3V3, GND |
 | Sensor MQ-2 | VCC 5V (VIN con USB), GND; AO a GPIO34 **mediante divisor de tensión** |
 | Sensor DHT22 (módulo 3 pines) | + a 3V3, OUT a GPIO4, − a GND |
 | Sensor HC-SR501 PIR | VCC a 5V, OUT a GPIO33, GND |
@@ -38,6 +38,14 @@ Los estados ambientales y el movimiento se controlan **independientemente**:
 | Error DHT / calentamiento MQ-2 | Apagado | Intermitente | Según movimiento | Silencio, salvo movimiento |
 
 **Prioridad sonora:** en operación normal, cualquier alerta ambiental (gas, temperatura o humedad) > movimiento > silencio. Durante DEMO de movimiento, si coincide una precaución ambiental no crítica, el buzzer alterna un ciclo ambiental completo (dos pitidos) y uno de movimiento (tres pitidos). Un peligro real de gas, temperatura o humedad conserva prioridad sonora inmediata. Todos los eventos ambientales usan dos pitidos por ciclo; movimiento usa tres. Un calentamiento normal o una falla DHT muestran aviso visual, sin considerarse por sí solos una alerta ambiental. Umbrales e intervalos se definen en `sketch/ResQConfig.h`; no están distribuidos como valores mágicos en el controlador.
+
+El ESP32 evalúa las lecturas cada 2 s con los umbrales e histéresis de [ResQConfig.h](sketch/ResQConfig.h). La histéresis aplica un margen al salir del nivel de alerta para evitar cambios repetidos alrededor del umbral.
+
+| Variable | Precaución | Peligro | Histéresis |
+|---|---:|---:|---:|
+| Gas MQ-2 | 1400 ADC | 2500 ADC | 120 ADC |
+| Temperatura DHT22 | 40 °C | 50 °C | 1,5 °C |
+| Humedad relativa DHT22 | 90 % | 95 % | 3 puntos porcentuales |
 
 El PIR real se estabiliza durante 60 segundos. El MQ-2 tiene una espera inicial demostrativa de 120 segundos, insuficiente como validación de estabilidad/calibración comercial. Las mediciones del DHT22 se realizan cada 2 segundos. Los patrones de LED y buzzer no usan `delay()`.
 
@@ -73,11 +81,11 @@ Escenarios: **GAS**, **TEMPERATURA**, **HUMEDAD**, **MOVIMIENTO**. Se inyectan v
 
 La demostración permanece al menos 25 s desde su inicio. Luego termina cuando el cliente MQTT acepta el envío local o ThingSpeak responde HTTP 200 en modo HTTP. En cualquier caso termina al alcanzar 90 s y puede cancelarse manualmente. Una alerta concurrente no cancela el temporizador de DEMO. Al terminar se recuperan las mediciones reales. Los patrones son pulsados: el ciclo ambiental incluye 1 s de silencio y el de movimiento 450 ms. No se necesita liberar gas, aumentar calor real ni humedecer el DHT22.
 
-Los escenarios conservan los seis campos y umbrales. El metadato `status` de ThingSpeak identifica las publicaciones de demostración como `DEMO` y las lecturas de sensores simulados como `SIMULATED`. La OLED conserva la etiqueta DEMO y la alerta real de gas sigue visible. El importador actual lee los seis campos sin usar ese metadato. Haz las pruebas con valores sintéticos en un entorno aislado.
+Los escenarios conservan los seis campos y umbrales. El metadato `status` de ThingSpeak identifica las publicaciones de demostración como `DEMO` y las lecturas de sensores simulados como `SIMULATED`. La OLED conserva la etiqueta DEMO y el Monitor Serie registra el escenario en el campo DEMO= del mensaje [RESQ]. La alerta real de gas sigue visible. El importador actual lee los seis campos sin usar ese metadato. Haz las pruebas con valores sintéticos en un entorno aislado.
 
 ## Telemetría con ThingSpeak
 
-El ESP32 publica al broker MQTT administrado por ThingSpeak. El broker actualiza el canal y ResQ importa el feed mediante HTTP/REST, lo persiste en MySQL y expone la API REST que usa Angular.
+El ESP32 publica por defecto al broker MQTT/TLS administrado por ThingSpeak. Cuando el importador del backend está habilitado y el canal está asociado con un dispositivo de la organización, ResQ consulta el feed mediante HTTPS, lo registra en MySQL y lo expone mediante la API REST de Monitoring para Angular.
 
 | Parámetro | Valor |
 |---|---|
@@ -103,6 +111,8 @@ MQTT envía los campos como pares separados por `&`. Usa el mismo canal y el mis
 Se esperan al menos 20 segundos entre intentos. El PIR conserva el evento pendiente hasta que el cliente MQTT acepta el envío local o el canal responde HTTP 200. Una lectura inválida de temperatura o humedad omite la muestra. La red se procesa en una tarea separada para mantener disponibles el sensado, los controles y las alarmas durante pérdidas de conexión.
 
 Con QoS 0, `Publish submitted` indica que el cliente aceptó el envío local. Confirma que se almacenó revisando el canal. El firmware reintenta la conexión con una pausa de 10 segundos tras cada intento y envía una captura nueva en el siguiente intervalo. No reenvía por HTTP una publicación MQTT de resultado incierto.
+
+Para comprobar el recorrido completo, registra la hora y el escenario en el Monitor Serie, localiza la entrada en ThingSpeak y compara sus valores, unidades y marca temporal con Monitoring para el dispositivo asociado. El campo temporal y los seis valores permiten relacionar ambas evidencias. La vista pública del prototipo requiere habilitación independiente en el backend. El estado local y sus alarmas funcionan durante la pérdida de conectividad. El firmware no garantiza la recuperación de cada muestra que no llegó al canal.
 
 Para probar escenarios sin pulsar BOOT, el Monitor Serie (115200, fin de línea New Line) acepta los comandos `DEMO=GAS`, `DEMO=TEMP`, `DEMO=HUM`, `DEMO=MOV` y `DEMO=OFF`. Las demostraciones también funcionan mediante el botón físico.
 
@@ -145,7 +155,7 @@ g++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/fakes -I sketch tests/di
 
 La prueba verifica la codificación de los seis campos, la selección de transporte, los errores simulados de TLS y autenticación, y la reconexión. Los clientes simulados no abren sockets. La prueba de pantalla ejecuta el controlador con tiempo, GPIO, sensores y OLED simulados para verificar las páginas, los gestos de BOOT y las salidas durante las alertas.
 
-### Comprobaciones antes del merge
+### Comprobaciones por revisión del prototipo
 
 - [ ] Compila en Arduino IDE sin errores.
 - [ ] BOOT cambia de página con una alerta activa. Al terminar, la página elegida se conserva.
